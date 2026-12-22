@@ -1,0 +1,91 @@
+#!/bin/zsh
+# University VPN for a separate Brave only. Settings: .env (see .env.example).
+# If the VPN is already up, this just opens Brave on it. Otherwise it signs in
+# first, and quitting that Brave (Cmd-Q) or Ctrl-C disconnects.
+set -u
+setopt extended_glob
+repo=${0:A:h}
+dir=$HOME/.local/share/um-vpn
+log=$dir/last.log
+brave="/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+fail() { print -u2 -- "$*"; exit 1 }
+
+# "um-vpn brave" still works from when there was a choice of browser.
+(( $# == 0 )) || [[ "$*" == brave ]] || { print -u2 "usage: um-vpn"; exit 2 }
+
+# Read .env as plain KEY=VALUE lines; it is never executed. Variables already
+# set in the environment win.
+keys=(UM_VPN_HOST UM_VPN_GROUP UM_VPN_LOGIN_HOST UM_VPN_START_URL UM_VPN_PORT UM_VPN_EXTENSION)
+[[ -f $repo/.env ]] || fail "No settings found. Run: cp ${(q)repo}/.env.example ${(q)repo}/.env"
+while IFS= read -r line || [[ -n $line ]]; do
+  [[ $line == [[:space:]]#(\#*|) ]] && continue
+  key=${line%%=*} value=${line#*=}
+  [[ $line == *=* ]] && (( ${keys[(Ie)$key]} )) || fail "Unknown line in .env: $line"
+  [[ $value == \"*\" || $value == \'*\' ]] && value=${value[2,-2]}
+  (( ${(P)+key} )) || typeset "$key=$value"
+done < $repo/.env
+for key in UM_VPN_HOST UM_VPN_GROUP UM_VPN_LOGIN_HOST UM_VPN_START_URL; do
+  [[ -n ${(P)key:-} ]] || fail "$key is missing from $repo/.env"
+done
+port=${UM_VPN_PORT:-11080}
+[[ $port == <1024-65535> ]] || fail "UM_VPN_PORT must be a number from 1024 to 65535"
+extension=${UM_VPN_EXTENSION:-}
+extension=${extension/#\~\//$HOME/}
+
+owner() { /usr/sbin/lsof -nP -iTCP:$port -sTCP:LISTEN -Fc 2>/dev/null | sed -n 's/^c//p' | head -1 }
+listening() { [[ $(owner) == ocproxy ]] }
+
+open_browser() {
+  local args=(--user-data-dir=$dir/brave-profile --no-first-run --no-default-browser-check
+    --proxy-server=socks5://127.0.0.1:$port)
+  if [[ -n $extension ]]; then
+    if [[ -f $extension/manifest.json ]]; then args+=(--load-extension=$extension)
+    else print -u2 "Warning: no extension found at $extension"; fi
+  fi
+  $brave $args $UM_VPN_START_URL >/dev/null 2>&1
+}
+
+if listening; then
+  print "VPN already connected; opening Brave. Quitting it leaves the VPN up."
+  open_browser
+  exit
+elif [[ -n $(owner) ]]; then
+  fail "Port $port is used by another program: $(owner)"
+fi
+
+brew=$(brew --prefix 2>/dev/null) || brew=/opt/homebrew
+[[ -x $brew/bin/openconnect && -x $brew/bin/ocproxy ]] || fail "Missing tools. Run: brew install openconnect ocproxy"
+[[ -x $brave ]] || fail "Brave is not installed in /Applications"
+mkdir -p -m 700 $dir
+if [[ ! -x $dir/um-vpn-login || $repo/login.m -nt $dir/um-vpn-login ]]; then
+  /usr/bin/clang -fobjc-arc -O2 -Wall -framework Cocoa -framework WebKit \
+    -I$brew/opt/openconnect/include -L$brew/opt/openconnect/lib -lopenconnect \
+    -o $dir/um-vpn-login $repo/login.m || exit 1
+fi
+
+print "Sign in and complete 2FA in the window that opens..."
+session=$($dir/um-vpn-login $UM_VPN_HOST $UM_VPN_GROUP $UM_VPN_LOGIN_HOST) || exit 1
+typeset -A s
+for line in ${(f)session}; do s[${line%%=*}]=${line#*=}; done
+unset session
+[[ -n ${s[COOKIE]:-} && -n ${s[FINGERPRINT]:-} ]] || fail "Sign-in returned no VPN session"
+
+umask 077
+$brew/bin/openconnect --protocol=anyconnect --cookie-on-stdin --non-inter \
+  --servercert "$s[FINGERPRINT]" --resolve "$s[RESOLVE]" \
+  --script-tun --script "$brew/bin/ocproxy -D $port -k 30" \
+  "$s[CONNECT_URL]" <<<"$s[COOKIE]" >$log 2>&1 &
+vpn=$!
+unset s
+trap 'kill $vpn 2>/dev/null; wait $vpn 2>/dev/null; print "VPN disconnected."' EXIT
+trap 'exit 130' INT TERM HUP
+
+for i in {1..60}; do
+  listening && break
+  kill -0 $vpn 2>/dev/null || { print -u2 "VPN failed to connect:"; tail -20 $log >&2; exit 1; }
+  sleep 0.5
+done
+listening || fail "Timed out; see $log"
+
+print "Connected. Quit the VPN Brave (Cmd-Q) to disconnect."
+open_browser

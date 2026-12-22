@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+um-vpn-login
+brave-profile/
+username
+.repowise/
+.mcp.json
