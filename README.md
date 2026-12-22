@@ -1,8 +1,10 @@
 # um-vpn
 
-Runs a Cisco AnyConnect (Cisco Secure Client) VPN for one separate Brave window on macOS. Everything else stays on your normal connection, and no root access is needed.
+Runs a Cisco AnyConnect (Cisco Secure Client) VPN for one separate Brave window on macOS. It was written for Maastricht University (UM), but the organisation's details are all in `.env`. Everything else stays on your normal connection, and no root access is needed.
 
 OpenConnect connects to the VPN, ocproxy offers it as a local SOCKS proxy, and a Brave with its own profile uses that proxy. Logins that need a browser and 2FA happen in a small sign-in window (`login.m`).
+
+It works with servers that use a browser-based (SAML) login in an embedded window. Servers that ask for a password directly, use an external browser, or require a device check are not supported. Only UM's server has been tested.
 
 Check that your organisation allows third-party VPN clients.
 
@@ -20,7 +22,7 @@ ln -s "$PWD/um-vpn" ~/.local/bin/um-vpn
 
 Run `um-vpn`, then sign in. Quit that Brave with Cmd-Q, or press Ctrl-C, to disconnect. If the VPN is already up, `um-vpn` just opens Brave on it.
 
-Settings are described in `.env.example`. Variables set in the environment take priority, for example `UM_VPN_GROUP=06-AssignedStudents um-vpn`.
+Settings are described in `.env.example`. Variables set in the environment take priority, for example `VPN_GROUP=06-AssignedStudents um-vpn`.
 
 If tabs start crashing, Brave has probably updated itself while running: quit it and run `um-vpn` again.
 

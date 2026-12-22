@@ -3,7 +3,8 @@
 // to the sign-in page. Only the username is remembered, in
 // ~/.local/share/um-vpn/username (delete that file to forget it); the web
 // session itself is ephemeral.
-// Usage: um-vpn-login VPN_HOST GROUP LOGIN_HOST
+// Usage: um-vpn-login VPN_HOST GROUP LOGIN_HOST USERNAME_FIELD NAME
+// GROUP and LOGIN_HOST may be empty: server default, and no remembered username.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include <openconnect.h>
@@ -17,15 +18,16 @@ static BOOL ssoFinished = NO;
 static int formsSeen = 0;
 
 // The username script runs only on this host and touches only its username field.
-static NSString *loginHost;
+static NSString *loginHost, *usernameField, *vpnName;
 static NSString *const usernameJS = @"(() => {"
-    "if (location.hostname !== '%@') return;"
-    "const field = document.getElementById('userNameInput'), saved = %@[0];"
+    "const [host, selector, saved] = %@;"
+    "if (location.hostname !== host) return;"
+    "const field = document.querySelector(selector);"
     "if (!field) return;"
     "const post = m => webkit.messageHandlers.username.postMessage(m);"
     "const send = () => post({name: field.value});"
     "if (!field.value && saved) { field.value = saved; post({filled: true});"
-    "  document.getElementById('passwordInput')?.focus(); }"
+    "  document.querySelector('input[type=password]')?.focus(); }"
     "field.addEventListener('input', send); field.addEventListener('change', send);"
     "addEventListener('pagehide', send); send();"
     "})()";
@@ -47,12 +49,12 @@ static NSString *savedUsername(void) {
 - (void)open:(NSString *)uri {
     WKWebViewConfiguration *c = [WKWebViewConfiguration new];
     c.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
-    NSString *json = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:@[savedUsername()] options:0 error:nil]
+    NSString *json = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:@[loginHost, usernameField, savedUsername()] options:0 error:nil]
                                            encoding:NSUTF8StringEncoding];
     WKContentWorld *world = WKContentWorld.defaultClientWorld; // isolated from the page's own scripts
     [c.userContentController addScriptMessageHandler:self contentWorld:world name:@"username"];
     [c.userContentController addUserScript:[[WKUserScript alloc]
-        initWithSource:[NSString stringWithFormat:usernameJS, loginHost, json]
+        initWithSource:[NSString stringWithFormat:usernameJS, json]
         injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES inContentWorld:world]];
     self.web = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 560, 720) configuration:c];
     self.web.navigationDelegate = self;
@@ -64,7 +66,7 @@ static NSString *savedUsername(void) {
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
     self.window.contentView = self.web;
-    self.window.title = @"UM VPN sign-in";
+    self.window.title = [vpnName stringByAppendingString:@" sign-in"];
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -112,7 +114,7 @@ static NSString *savedUsername(void) {
     }];
 }
 - (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
-    self.window.title = [NSString stringWithFormat:@"UM VPN sign-in – %@", w.URL.host];
+    self.window.title = [NSString stringWithFormat:@"%@ sign-in – %@", vpnName, w.URL.host];
     fprintf(stderr, "Sign-in page: %s\n", w.URL.host.UTF8String);
     [self check];
 }
@@ -152,7 +154,7 @@ static int authForm(void *p, struct oc_auth_form *form) {
     if (form->error && *form->error) fprintf(stderr, "Server: %s\n", form->error);
     if (++formsSeen > 6) return OC_FORM_RESULT_ERR;
     struct oc_form_opt_select *g = form->authgroup_opt;
-    if (g) {
+    if (g && *group) {
         int i;
         for (i = 0; i < g->nr_choices; i++)
             if (!strcmp(g->choices[i]->name, group) || !strcmp(g->choices[i]->label, group)) break;
@@ -170,9 +172,9 @@ static int authForm(void *p, struct oc_auth_form *form) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 4) { fprintf(stderr, "usage: %s VPN_HOST GROUP LOGIN_HOST\n", argv[0]); return 2; }
+        if (argc != 6) { fprintf(stderr, "usage: %s VPN_HOST GROUP LOGIN_HOST USERNAME_FIELD NAME\n", argv[0]); return 2; }
         group = argv[2];
-        loginHost = @(argv[3]);
+        loginHost = @(argv[3]); usernameField = @(argv[4]); vpnName = @(argv[5]);
         done = dispatch_semaphore_create(0);
         openconnect_init_ssl();
         vpn = openconnect_vpninfo_new("AnyConnect-compatible OpenConnect VPN Agent", badCert, ignoreConfig, authForm, progress, NULL);
