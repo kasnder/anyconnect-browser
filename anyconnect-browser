@@ -5,13 +5,13 @@
 set -u
 setopt extended_glob
 repo=${0:A:h}
-dir=$HOME/.local/share/um-vpn
+dir=$HOME/.local/share/anyconnect-browser
 log=$dir/last.log
 brave="/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
 fail() { print -u2 -- "$*"; exit 1 }
 
-# "um-vpn brave" still works from when there was a choice of browser.
-(( $# == 0 )) || [[ "$*" == brave ]] || { print -u2 "usage: um-vpn"; exit 2 }
+# A lone "brave" argument is accepted for older habits.
+(( $# == 0 )) || [[ "$*" == brave ]] || { print -u2 "usage: anyconnect-browser"; exit 2 }
 
 # Read .env as plain KEY=VALUE lines; it is never executed. Variables already
 # set in the environment win.
@@ -55,14 +55,14 @@ brew=$(brew --prefix 2>/dev/null) || brew=/opt/homebrew
 [[ -x $brew/bin/openconnect && -x $brew/bin/ocproxy ]] || fail "Missing tools. Run: brew install openconnect ocproxy"
 [[ -x $brave ]] || fail "Brave is not installed in /Applications"
 mkdir -p -m 700 $dir
-if [[ ! -x $dir/um-vpn-login || $repo/login.m -nt $dir/um-vpn-login ]]; then
+if [[ ! -x $dir/anyconnect-browser-login || $repo/login.m -nt $dir/anyconnect-browser-login ]]; then
   /usr/bin/clang -fobjc-arc -O2 -Wall -framework Cocoa -framework WebKit \
     -I$brew/opt/openconnect/include -L$brew/opt/openconnect/lib -lopenconnect \
-    -o $dir/um-vpn-login $repo/login.m || exit 1
+    -o $dir/anyconnect-browser-login $repo/login.m || exit 1
 fi
 
 print "Sign in and complete 2FA in the window that opens..."
-session=$($dir/um-vpn-login $VPN_HOST "${VPN_GROUP:-}" "${VPN_LOGIN_HOST:-}" \
+session=$($dir/anyconnect-browser-login $VPN_HOST "${VPN_GROUP:-}" "${VPN_LOGIN_HOST:-}" \
   "${VPN_USERNAME_FIELD:-#userNameInput}" "${VPN_NAME:-VPN}") || exit 1
 typeset -A s
 for line in ${(f)session}; do s[${line%%=*}]=${line#*=}; done

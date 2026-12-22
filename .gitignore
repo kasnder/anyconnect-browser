@@ -3,7 +3,7 @@
 !.env.example
 .DS_Store
 *.log
-um-vpn-login
+anyconnect-browser-login
 brave-profile/
 username
 .repowise/

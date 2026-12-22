@@ -1,9 +1,9 @@
 // Shows the VPN's SSO page in a WebKit window and prints the resulting VPN
 // session for `openconnect --cookie-on-stdin`. Passwords and 2FA codes go only
 // to the sign-in page. Only the username is remembered, in
-// ~/.local/share/um-vpn/username (delete that file to forget it); the web
+// ~/.local/share/anyconnect-browser/username (delete that file to forget it); the web
 // session itself is ephemeral.
-// Usage: um-vpn-login VPN_HOST GROUP LOGIN_HOST USERNAME_FIELD NAME
+// Usage: anyconnect-browser-login VPN_HOST GROUP LOGIN_HOST USERNAME_FIELD NAME
 // GROUP and LOGIN_HOST may be empty: server default, and no remembered username.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -32,7 +32,7 @@ static NSString *const usernameJS = @"(() => {"
     "addEventListener('pagehide', send); send();"
     "})()";
 static NSString *usernamePath(void) {
-    return [@(getenv("HOME") ?: "") stringByAppendingPathComponent:@".local/share/um-vpn/username"];
+    return [@(getenv("HOME") ?: "") stringByAppendingPathComponent:@".local/share/anyconnect-browser/username"];
 }
 static NSString *savedUsername(void) {
     NSString *s = [NSString stringWithContentsOfFile:usernamePath() encoding:NSUTF8StringEncoding error:nil];
